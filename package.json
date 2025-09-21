@@ -1,0 +1,18 @@
+{
+  "name": "recruiter-ai-platform",
+  "version": "1.0.0",
+  "description": "Multi-tenant recruitment platform with microservices architecture",
+  "type": "module",
+  "scripts": {
+    "verify": "node verify-setup.js",
+    "start": "docker-compose up -d",
+    "stop": "docker-compose down",
+    "logs": "docker-compose logs -f",
+    "build": "docker-compose build",
+    "dev": "docker-compose up",
+    "clean": "docker-compose down -v && docker system prune -f"
+  },
+  "keywords": ["recruitment", "microservices", "multi-tenant", "docker"],
+  "author": "RecruiterAI Team",
+  "license": "MIT"
+}

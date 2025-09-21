@@ -1,0 +1,191 @@
+version: '3.8'
+
+services:
+  # Caching / Queues
+  redis:
+    image: redis:7-alpine
+    container_name: recruiter-ai-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis123}
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - recruiter-ai-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Core Services
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+      dockerfile: Dockerfile
+    container_name: recruiter-ai-gateway
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - DOCKER_ENV=true
+      - GATEWAY_PORT=8000
+      - ROOT_DOMAIN=${ROOT_DOMAIN:-localhost}
+      - AUTH_SERVICE_URL=http://auth-service:3001
+      - TENANT_SERVICE_URL=http://tenant-service:3002
+      - JOB_SERVICE_URL=http://job-service:3003
+      - APPLICATION_SERVICE_URL=http://application-service:3004
+      - NOTIFICATION_SERVICE_URL=http://notification-service:3005
+      - PAYMENT_SERVICE_URL=http://payment-service:3006
+    depends_on:
+      - auth-service
+      - tenant-service
+      - job-service
+      - application-service
+      - notification-service
+      - payment-service
+    networks:
+      - recruiter-ai-network
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: services/auth-service/Dockerfile
+    container_name: recruiter-ai-auth
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - NODE_PATH=/app
+      - AUTH_SERVICE_PORT=3001
+      - MASTER_MONGO_URI=${MASTER_MONGO_URI}
+      - TENANT_MONGO_URI=${TENANT_MONGO_URI}
+      - JWT_SECRET=${JWT_SECRET:-super-secret}
+      - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-24h}
+    networks:
+      - recruiter-ai-network
+
+  tenant-service:
+    build:
+      context: .
+      dockerfile: services/tenant-service/Dockerfile
+    container_name: recruiter-ai-tenant
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - NODE_PATH=/app
+      - TENANT_SERVICE_PORT=3002
+      - MASTER_MONGO_URI=${MASTER_MONGO_URI}
+      - TENANT_MONGO_URI=${TENANT_MONGO_URI}
+      - ROOT_DOMAIN=${ROOT_DOMAIN:-localhost}
+      - USE_S3=${USE_S3:-false}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - S3_BUCKET_NAME=${S3_BUCKET_NAME}
+      - LOCAL_UPLOAD_PATH=/app/uploads
+      - BASE_URL=http://localhost:8000
+    volumes:
+      - tenant_uploads:/app/uploads
+    networks:
+      - recruiter-ai-network
+
+  job-service:
+    build:
+      context: .
+      dockerfile: services/job-service/Dockerfile
+    container_name: recruiter-ai-jobs
+    restart: unless-stopped
+    ports:
+      - "3003:3003"
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - JOB_SERVICE_PORT=3003
+      - MASTER_MONGO_URI=${MASTER_MONGO_URI}
+      - TENANT_MONGO_URI=${TENANT_MONGO_URI}
+      - NOTIFICATION_SERVICE_URL=http://notification-service:3005
+    depends_on:
+      - notification-service
+    networks:
+      - recruiter-ai-network
+
+  application-service:
+    build:
+      context: .
+      dockerfile: services/application-service/Dockerfile
+    container_name: recruiter-ai-applications
+    restart: unless-stopped
+    ports:
+      - "3004:3004"
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - APPLICATION_SERVICE_PORT=3004
+      - MASTER_MONGO_URI=${MASTER_MONGO_URI}
+      - TENANT_MONGO_URI=${TENANT_MONGO_URI}
+      - NOTIFICATION_SERVICE_URL=http://notification-service:3005
+    depends_on:
+      - notification-service
+    networks:
+      - recruiter-ai-network
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: services/notification-service/Dockerfile
+    container_name: recruiter-ai-notifications
+    restart: unless-stopped
+    ports:
+      - "3005:3005"
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - NOTIFICATION_SERVICE_PORT=3005
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-redis123}
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_SECURE=${SMTP_SECURE:-false}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+      - FROM_EMAIL=${FROM_EMAIL:-noreply@recruiterai.com}
+    depends_on:
+      - redis
+    networks:
+      - recruiter-ai-network
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: services/payment-service/Dockerfile
+    container_name: recruiter-ai-payments
+    restart: unless-stopped
+    ports:
+      - "3006:3006"
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - PAYMENT_SERVICE_PORT=3006
+      - MASTER_MONGO_URI=${MASTER_MONGO_URI}
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+      - TENANT_SERVICE_URL=http://tenant-service:3002
+    depends_on:
+      - tenant-service
+    networks:
+      - recruiter-ai-network
+
+# Networks
+networks:
+  recruiter-ai-network:
+    driver: bridge
+
+# Volumes
+volumes:
+  redis_data:
+    driver: local
+  tenant_uploads:
+    driver: local
